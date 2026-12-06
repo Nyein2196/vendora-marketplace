@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import {
@@ -21,11 +20,33 @@ function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [user, setUser] = useState(null);
+  const [role, setRole] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    return onAuthStateChanged(auth, setUser);
+    return onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+
+      if (currentUser) {
+        try {
+          const userDoc = await getDoc(
+            doc(db, 'users', currentUser.uid)
+          );
+
+          setRole(
+            userDoc.exists() ? userDoc.data().role : 'unknown'
+          );
+        } catch (error) {
+          setRole('error');
+          setMessage('Account information ဖတ်မရပါ။');
+        }
+      } else {
+        setRole(null);
+      }
+
+      setLoading(false);
+    });
   }, []);
 
   async function handleSubmit(e) {
@@ -46,21 +67,12 @@ function App() {
           createdAt: serverTimestamp()
         });
 
-        setMessage('အကောင့်ဖွင့်ခြင်း အောင်မြင်ပါသည်။');
+        setMessage('Register အောင်မြင်ပါသည်။');
       } else {
         await signInWithEmailAndPassword(auth, email, password);
-        setMessage('Login အောင်မြင်ပါသည်။');
       }
     } catch (error) {
-      const errors = {
-        'auth/email-already-in-use': 'ဒီ Email ကို အသုံးပြုပြီးသားပါ။',
-        'auth/invalid-email': 'Email မှားယွင်းနေပါတယ်။',
-        'auth/weak-password': 'Password အနည်းဆုံး ၆ လုံး ထည့်ပါ။',
-        'auth/invalid-credential': 'Email သို့မဟုတ် Password မှားနေပါတယ်။',
-        'permission-denied': 'Database ခွင့်ပြုချက် စစ်ဆေးရန် လိုအပ်ပါသည်။'
-      };
-
-      setMessage(errors[error.code] || error.message);
+      setMessage(error.message);
     } finally {
       setLoading(false);
     }
@@ -68,7 +80,37 @@ function App() {
 
   async function handleLogout() {
     await signOut(auth);
-    setMessage('Logout လုပ်ပြီးပါပြီ။');
+    setMessage('');
+  }
+
+  if (loading) {
+    return <div style={styles.center}>Loading VENDORA...</div>;
+  }
+
+  if (user && role === 'super_admin') {
+    return (
+      <main style={styles.container}>
+        <section style={styles.dashboard}>
+          <h1>VENDORA</h1>
+          <h2>Super Admin Dashboard</h2>
+          <p>Welcome, Super Admin!</p>
+          <p>{user.email}</p>
+
+          <div style={styles.grid}>
+            <div style={styles.box}>👥<h3>Customers</h3></div>
+            <div style={styles.box}>🏪<h3>Sellers</h3></div>
+            <div style={styles.box}>📦<h3>Products</h3></div>
+            <div style={styles.box}>🛒<h3>Orders</h3></div>
+            <div style={styles.box}>📊<h3>Reports</h3></div>
+            <div style={styles.box}>⚙️<h3>Settings</h3></div>
+          </div>
+
+          <button style={styles.button} onClick={handleLogout}>
+            Logout
+          </button>
+        </section>
+      </main>
+    );
   }
 
   if (user) {
@@ -76,13 +118,16 @@ function App() {
       <main style={styles.container}>
         <section style={styles.card}>
           <h1>VENDORA</h1>
-          <h2>မင်္ဂလာပါ 👋</h2>
+          <h2>Customer Account</h2>
           <p>{user.email}</p>
-          <p>Customer Account</p>
+          <p>
+            {role === 'error'
+              ? 'Account information ဖတ်မရပါ။'
+              : 'Welcome to VENDORA!'}
+          </p>
           <button style={styles.button} onClick={handleLogout}>
             Logout
           </button>
-          <p>{message}</p>
         </section>
       </main>
     );
@@ -93,7 +138,7 @@ function App() {
       <section style={styles.card}>
         <h1>VENDORA</h1>
         <p>Myanmar Online Marketplace</p>
-        <h2>{mode === 'login' ? 'Login ဝင်ရန်' : 'အကောင့်ဖွင့်ရန်'}</h2>
+        <h2>{mode === 'login' ? 'Login' : 'Register'}</h2>
 
         <form onSubmit={handleSubmit}>
           {mode === 'register' && (
@@ -118,7 +163,7 @@ function App() {
           <input
             style={styles.input}
             type="password"
-            placeholder="Password (အနည်းဆုံး ၆ လုံး)"
+            placeholder="Password"
             value={password}
             onChange={e => setPassword(e.target.value)}
             minLength={6}
@@ -126,8 +171,7 @@ function App() {
           />
 
           <button style={styles.button} disabled={loading}>
-            {loading ? 'ခဏစောင့်ပါ...' :
-              mode === 'login' ? 'Login' : 'Register'}
+            {loading ? 'Please wait...' : mode === 'login' ? 'Login' : 'Register'}
           </button>
         </form>
 
@@ -159,6 +203,12 @@ const styles = {
     padding: 20,
     fontFamily: 'Arial, sans-serif'
   },
+  center: {
+    minHeight: '100vh',
+    display: 'grid',
+    placeItems: 'center',
+    fontSize: 20
+  },
   card: {
     background: 'white',
     width: '100%',
@@ -166,8 +216,28 @@ const styles = {
     padding: 28,
     borderRadius: 16,
     textAlign: 'center',
-    boxSizing: 'border-box',
-    boxShadow: '0 5px 25px #0001'
+    boxSizing: 'border-box'
+  },
+  dashboard: {
+    background: 'white',
+    width: '100%',
+    maxWidth: 700,
+    padding: 24,
+    borderRadius: 16,
+    textAlign: 'center',
+    boxSizing: 'border-box'
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: 12,
+    margin: '25px 0'
+  },
+  box: {
+    background: '#eff6ff',
+    padding: 20,
+    borderRadius: 12,
+    fontSize: 22
   },
   input: {
     width: '100%',
@@ -186,15 +256,13 @@ const styles = {
     color: 'white',
     border: 0,
     borderRadius: 8,
-    fontSize: 16,
-    cursor: 'pointer'
+    fontSize: 16
   },
   switch: {
     marginTop: 18,
     border: 0,
     background: 'transparent',
-    color: '#2563eb',
-    cursor: 'pointer'
+    color: '#2563eb'
   }
 };
 
