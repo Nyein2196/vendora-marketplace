@@ -14,6 +14,7 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  updateDoc,
   collection,
   serverTimestamp
 } from 'firebase/firestore';
@@ -24,23 +25,25 @@ function App() {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
+
   const [mode, setMode] = useState('login');
+  const [accountType, setAccountType] = useState('customer');
 
   const [name, setName] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [customers, setCustomers] = useState([]);
-  const [search, setSearch] = useState('');
+  const [users, setUsers] = useState([]);
   const [activePage, setActivePage] = useState('dashboard');
+  const [search, setSearch] = useState('');
   const [error, setError] = useState('');
 
-  const requestRef = useRef(0);
+  const registering = useRef(false);
 
   useEffect(() => {
     return onAuthStateChanged(auth, async currentUser => {
-      const requestId = ++requestRef.current;
-
       setUser(currentUser);
       setRole(null);
 
@@ -49,6 +52,8 @@ function App() {
         return;
       }
 
+      if (registering.current) return;
+
       setLoading(true);
 
       try {
@@ -56,50 +61,55 @@ function App() {
           doc(db, 'users', currentUser.uid)
         );
 
-        if (requestId !== requestRef.current) return;
-
-        const currentRole = result.exists()
-          ? result.data().role
-          : 'unknown';
-
-        setRole(currentRole);
-
-        if (currentRole === 'super_admin') {
-          await loadCustomers();
-        }
+        setRole(
+          result.exists() ? result.data().role : 'unknown'
+        );
       } catch (err) {
-        if (requestId === requestRef.current) {
-          setError('Account ဖတ်မရပါ။ ' + err.message);
-          setRole('error');
-        }
+        setRole('error');
+        setError(err.message);
       }
 
-      if (requestId === requestRef.current) {
-        setLoading(false);
-      }
+      setLoading(false);
     });
   }, []);
 
-  async function loadCustomers() {
+  async function loadUsers() {
     try {
       setError('');
 
-      const snapshot = await getDocs(
-        collection(db, 'users')
-      );
+      const snapshot = await getDocs(collection(db, 'users'));
 
-      const list = snapshot.docs
-        .map(item => ({
+      setUsers(
+        snapshot.docs.map(item => ({
           id: item.id,
           ...item.data()
         }))
-        .filter(item => item.role === 'customer');
-
-      setCustomers(list);
+      );
     } catch (err) {
-      setError('Customer စာရင်းဖတ်မရပါ။ ' + err.message);
+      setError('စာရင်းဖတ်မရပါ။ ' + err.message);
     }
   }
+
+  async function changeSellerStatus(sellerId, newRole) {
+    try {
+      setError('');
+
+      await updateDoc(doc(db, 'users', sellerId), {
+        role: newRole,
+        approvedAt: serverTimestamp()
+      });
+
+      await loadUsers();
+    } catch (err) {
+      setError('အခြေအနေပြောင်းမရပါ။ ' + err.message);
+    }
+  }
+
+  useEffect(() => {
+    if (role === 'super_admin') {
+      loadUsers();
+    }
+  }, [role]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -108,40 +118,42 @@ function App() {
 
     try {
       if (mode === 'register') {
+        registering.current = true;
+
         const result = await createUserWithEmailAndPassword(
-          auth,
+          auth, email, password
+        );
+
+        const newRole = accountType === 'seller'
+          ? 'seller_pending'
+          : 'customer';
+
+        await setDoc(doc(db, 'users', result.user.uid), {
+          name,
           email,
-          password
-        );
+          phone: accountType === 'seller' ? phone : '',
+          storeName: accountType === 'seller' ? storeName : '',
+          role: newRole,
+          createdAt: serverTimestamp()
+        });
 
-        await setDoc(
-          doc(db, 'users', result.user.uid),
-          {
-            name,
-            email,
-            role: 'customer',
-            createdAt: serverTimestamp()
-          }
-        );
-
-        ++requestRef.current;
         setUser(result.user);
-        setRole('customer');
-        setError('');
+        setRole(newRole);
+        registering.current = false;
       } else {
         await signInWithEmailAndPassword(
-          auth,
-          email,
-          password
+          auth, email, password
         );
       }
     } catch (err) {
+      registering.current = false;
+
       const messages = {
         'auth/email-already-in-use': 'ဒီ Email ကို အသုံးပြုပြီးသားပါ။',
         'auth/invalid-email': 'Email မှားနေပါတယ်။',
         'auth/weak-password': 'Password အနည်းဆုံး ၆ လုံး ထည့်ပါ။',
         'auth/invalid-credential': 'Email သို့မဟုတ် Password မှားနေပါတယ်။',
-        'permission-denied': 'Firebase ခွင့်ပြုချက် ပြဿနာရှိနေပါတယ်။'
+        'permission-denied': 'Firebase Rules ကို စစ်ဆေးပါ။'
       };
 
       setError(messages[err.code] || err.message);
@@ -152,18 +164,12 @@ function App() {
 
   async function handleLogout() {
     await signOut(auth);
+    setRole(null);
     setActivePage('dashboard');
-    setMode('login');
-    setError('');
   }
 
   if (loading) {
-    return (
-      <div style={styles.center}>
-        <h2>VENDORA</h2>
-        <p>Loading...</p>
-      </div>
-    );
+    return <div style={styles.center}>VENDORA Loading...</div>;
   }
 
   if (!user) {
@@ -174,18 +180,49 @@ function App() {
           <p>Myanmar Online Marketplace</p>
 
           <h2>
-            {mode === 'login' ? 'Login ဝင်ရန်' : 'အကောင့်ဖွင့်ရန်'}
+            {mode === 'login' ? 'Login ဝင်ရန်' : 'Register လုပ်ရန်'}
           </h2>
 
           <form onSubmit={handleSubmit}>
             {mode === 'register' && (
-              <input
-                style={styles.input}
-                placeholder="အမည်"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                required
-              />
+              <>
+                <select
+                  style={styles.input}
+                  value={accountType}
+                  onChange={e => setAccountType(e.target.value)}
+                >
+                  <option value="customer">Customer Account</option>
+                  <option value="seller">Seller Account</option>
+                </select>
+
+                <input
+                  style={styles.input}
+                  placeholder="အမည်"
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  required
+                />
+
+                {accountType === 'seller' && (
+                  <>
+                    <input
+                      style={styles.input}
+                      placeholder="ဆိုင်အမည်"
+                      value={storeName}
+                      onChange={e => setStoreName(e.target.value)}
+                      required
+                    />
+
+                    <input
+                      style={styles.input}
+                      placeholder="ဖုန်းနံပါတ်"
+                      value={phone}
+                      onChange={e => setPhone(e.target.value)}
+                      required
+                    />
+                  </>
+                )}
+              </>
             )}
 
             <input
@@ -200,22 +237,16 @@ function App() {
             <input
               style={styles.input}
               type="password"
-              placeholder="Password"
+              placeholder="Password (အနည်းဆုံး ၆ လုံး)"
               value={password}
               onChange={e => setPassword(e.target.value)}
               minLength={6}
               required
             />
 
-            <button
-              style={styles.button}
-              disabled={loading}
-            >
-              {loading
-                ? 'ခဏစောင့်ပါ...'
-                : mode === 'login'
-                  ? 'Login'
-                  : 'Register'}
+            <button style={styles.button} disabled={loading}>
+              {loading ? 'ခဏစောင့်ပါ...' :
+                mode === 'login' ? 'Login' : 'Register'}
             </button>
           </form>
 
@@ -249,14 +280,18 @@ function App() {
     );
   }
 
-  if (role !== 'super_admin') {
+  if (role === 'seller_pending') {
     return (
       <main style={styles.container}>
         <section style={styles.card}>
           <h1>VENDORA</h1>
-          <h2>Customer Account</h2>
+          <h2>Seller Registration</h2>
+          <h3 style={{ color: '#d97706' }}>
+            ⏳ အတည်ပြုချက် စောင့်ဆိုင်းနေပါသည်
+          </h3>
+          <p>ဆိုင်အမည်: {storeName || 'Register လုပ်ထားသော ဆိုင်'}</p>
           <p>{user.email}</p>
-          <p>Welcome to VENDORA!</p>
+          <p>Admin မှ အတည်ပြုပြီးမှ ပစ္စည်းရောင်းချနိုင်ပါမည်။</p>
           <button style={styles.logout} onClick={handleLogout}>
             Logout
           </button>
@@ -265,9 +300,61 @@ function App() {
     );
   }
 
-  const filteredCustomers = customers.filter(customer =>
-    (customer.name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (customer.email || '').toLowerCase().includes(search.toLowerCase())
+  if (role === 'seller') {
+    return (
+      <main style={styles.container}>
+        <section style={styles.card}>
+          <h1>VENDORA</h1>
+          <h2>Seller Dashboard</h2>
+          <p>အတည်ပြုပြီးသော Seller ဖြစ်ပါသည်။</p>
+          <p>{user.email}</p>
+          <button style={styles.logout} onClick={handleLogout}>
+            Logout
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (role === 'seller_rejected') {
+    return (
+      <main style={styles.container}>
+        <section style={styles.card}>
+          <h1>VENDORA</h1>
+          <h2>Seller Application</h2>
+          <p style={styles.error}>Seller လျှောက်ထားမှုကို အတည်မပြုနိုင်သေးပါ။</p>
+          <button style={styles.logout} onClick={handleLogout}>
+            Logout
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (role !== 'super_admin') {
+    return (
+      <main style={styles.container}>
+        <section style={styles.card}>
+          <h1>VENDORA</h1>
+          <h2>Customer Account</h2>
+          <p>{user.email}</p>
+          <button style={styles.logout} onClick={handleLogout}>
+            Logout
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  const customers = users.filter(item => item.role === 'customer');
+  const sellers = users.filter(item =>
+    ['seller_pending', 'seller', 'seller_rejected'].includes(item.role)
+  );
+  const pending = users.filter(item => item.role === 'seller_pending');
+
+  const filtered = customers.filter(item =>
+    (item.name || '').toLowerCase().includes(search.toLowerCase()) ||
+    (item.email || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -283,18 +370,24 @@ function App() {
               style={styles.box}
               onClick={() => setActivePage('customers')}
             >
-              👥
-              <h3>Customers</h3>
-              <p>{customers.length} Customers</p>
+              👥<h3>Customers</h3>
+              <p>{customers.length}</p>
             </button>
 
-            <div style={styles.box}>🏪<h3>Sellers</h3></div>
+            <button
+              style={styles.box}
+              onClick={() => setActivePage('sellers')}
+            >
+              🏪<h3>Sellers</h3>
+              <p>{sellers.length}</p>
+            </button>
+
             <div style={styles.box}>📦<h3>Products</h3></div>
             <div style={styles.box}>🛒<h3>Orders</h3></div>
             <div style={styles.box}>📊<h3>Reports</h3></div>
             <div style={styles.box}>⚙️<h3>Settings</h3></div>
           </div>
-        ) : (
+        ) : activePage === 'customers' ? (
           <>
             <h2>👥 Customers Management</h2>
             <p>Total Customers: {customers.length}</p>
@@ -306,26 +399,63 @@ function App() {
               onChange={e => setSearch(e.target.value)}
             />
 
-            <button
-              style={styles.button}
-              onClick={loadCustomers}
-            >
-              Refresh Customer List
+            {filtered.map(item => (
+              <div key={item.id} style={styles.customer}>
+                <strong>{item.name || 'အမည်မရှိ'}</strong>
+                <p>{item.email}</p>
+                <small>Role: {item.role}</small>
+              </div>
+            ))}
+
+            <button style={styles.button} onClick={loadUsers}>
+              Refresh
             </button>
 
-            {error && <p style={styles.error}>{error}</p>}
+            <button
+              style={styles.button}
+              onClick={() => setActivePage('dashboard')}
+            >
+              ← Back
+            </button>
+          </>
+        ) : (
+          <>
+            <h2>🏪 Sellers Management</h2>
+            <p>Total Sellers: {sellers.length}</p>
+            <p>Pending Approval: {pending.length}</p>
 
-            {filteredCustomers.length === 0 ? (
-              <p>Customer မရှိသေးပါ။</p>
-            ) : (
-              filteredCustomers.map(customer => (
-                <div key={customer.id} style={styles.customer}>
-                  <strong>{customer.name || 'အမည်မရှိ'}</strong>
-                  <p>{customer.email || 'Email မရှိ'}</p>
-                  <small>Role: {customer.role}</small>
-                </div>
-              ))
-            )}
+            {sellers.length === 0 && <p>Seller မရှိသေးပါ။</p>}
+
+            {sellers.map(item => (
+              <div key={item.id} style={styles.customer}>
+                <strong>{item.storeName || item.name || 'ဆိုင်အမည်မရှိ'}</strong>
+                <p>{item.name}</p>
+                <p>{item.email}</p>
+                <p>Phone: {item.phone || 'မရှိပါ'}</p>
+                <p>Status: {item.role}</p>
+
+                {item.role === 'seller_pending' && (
+                  <div style={styles.actions}>
+                    <button
+                      style={styles.approve}
+                      onClick={() => changeSellerStatus(item.id, 'seller')}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      style={styles.reject}
+                      onClick={() => changeSellerStatus(item.id, 'seller_rejected')}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <button style={styles.button} onClick={loadUsers}>
+              Refresh Sellers
+            </button>
 
             <button
               style={styles.button}
@@ -335,6 +465,8 @@ function App() {
             </button>
           </>
         )}
+
+        {error && <p style={styles.error}>{error}</p>}
 
         <button style={styles.logout} onClick={handleLogout}>
           Logout
@@ -361,8 +493,8 @@ const styles = {
   card: {
     background: 'white',
     width: '100%',
-    maxWidth: 400,
-    margin: '30px auto',
+    maxWidth: 430,
+    margin: '25px auto',
     padding: 28,
     borderRadius: 16,
     textAlign: 'center',
@@ -391,14 +523,6 @@ const styles = {
     fontSize: 22,
     cursor: 'pointer'
   },
-  customer: {
-    background: '#f1f5f9',
-    padding: 16,
-    margin: '12px 0',
-    borderRadius: 10,
-    textAlign: 'left',
-    overflowWrap: 'anywhere'
-  },
   input: {
     width: '100%',
     padding: 14,
@@ -424,6 +548,35 @@ const styles = {
     background: 'transparent',
     color: '#2563eb',
     fontSize: 15
+  },
+  customer: {
+    background: '#f1f5f9',
+    padding: 16,
+    margin: '12px 0',
+    borderRadius: 10,
+    textAlign: 'left',
+    overflowWrap: 'anywhere'
+  },
+  actions: {
+    display: 'flex',
+    gap: 10,
+    marginTop: 12
+  },
+  approve: {
+    flex: 1,
+    padding: 12,
+    background: '#16a34a',
+    color: 'white',
+    border: 0,
+    borderRadius: 8
+  },
+  reject: {
+    flex: 1,
+    padding: 12,
+    background: '#dc2626',
+    color: 'white',
+    border: 0,
+    borderRadius: 8
   },
   logout: {
     width: '100%',
