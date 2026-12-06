@@ -703,6 +703,7 @@ function OrderCard({ order, role, update, busy, onTrack }) {
 }
 
 function CustomerProductDetail({ product, quantity, setQuantity, addToCart, onBack }) {
+  const [imageZoomOpen, setImageZoomOpen] = useState(false);
   const stock = Math.max(0, Number(product.stock || 0));
   const safeQuantity = Math.min(Math.max(1, Number(quantity) || 1), Math.max(1, stock));
   const subtotal = Number(product.price || 0) * safeQuantity;
@@ -710,8 +711,33 @@ function CustomerProductDetail({ product, quantity, setQuantity, addToCart, onBa
   return <div style={s.detailPage}>
     <button style={s.secondary} onClick={onBack}>← ပစ္စည်းစာရင်းသို့ ပြန်သွားရန်</button>
     {product.imageUrl
-      ? <img src={product.imageUrl} alt={product.name} style={s.detailImage} />
+      ? <button
+          type="button"
+          style={s.zoomImageButton}
+          onClick={() => setImageZoomOpen(true)}
+          aria-label="ဓာတ်ပုံကို အပြည့်ကြည့်ရန်"
+        >
+          <img src={product.imageUrl} alt={product.name} style={s.detailImage} />
+          <span style={s.zoomHint}>🔍 ပုံကိုနှိပ်ပြီး အနီးကပ်ကြည့်ရန်</span>
+        </button>
       : <div style={s.detailNoImage}>ဓာတ်ပုံမရှိပါ</div>}
+    {imageZoomOpen && product.imageUrl && <div
+      style={s.imageLightbox}
+      role="button"
+      tabIndex={0}
+      aria-label="ပိတ်ရန်"
+      onClick={() => setImageZoomOpen(false)}
+      onKeyDown={e => { if (e.key === 'Escape' || e.key === 'Enter') setImageZoomOpen(false); }}
+    >
+      <button type="button" style={s.closeLightbox} onClick={() => setImageZoomOpen(false)}>✕ ပိတ်ရန်</button>
+      <img
+        src={product.imageUrl}
+        alt={product.name}
+        style={s.zoomedImage}
+        onClick={e => e.stopPropagation()}
+      />
+      <small style={s.lightboxHint}>ပုံကို လက်နှစ်ချောင်းဖြင့် ချဲ့/ချုံ့ကြည့်နိုင်ပါတယ်။</small>
+    </div>}
     <div style={s.detailInfo}>
       <small style={s.detailCategory}>{product.category || 'အထွေထွေ'}</small>
       <h2 style={s.detailName}>{product.name}</h2>
@@ -898,7 +924,13 @@ const s = {
   gridProducts: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 12, marginTop: 15, textAlign: 'left' },
   product: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, overflowWrap: 'anywhere' },
   detailPage: { textAlign: 'left', background: '#fff', borderRadius: 12, overflow: 'hidden' },
-  detailImage: { width: '100%', maxHeight: 360, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
+  detailImage: { display: 'block', width: '100%', maxHeight: 480, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
+  zoomImageButton: { display: 'block', width: '100%', padding: 8, border: 0, background: '#f8fafc', borderRadius: 10, cursor: 'zoom-in', position: 'relative' },
+  zoomHint: { display: 'block', padding: '8px 4px 2px', color: '#2563eb', fontSize: 14, textAlign: 'center' },
+  imageLightbox: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.94)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 12, boxSizing: 'border-box' },
+  closeLightbox: { position: 'absolute', top: 18, right: 16, zIndex: 2, padding: '10px 14px', border: 0, borderRadius: 20, background: '#fff', color: '#111827', fontWeight: 700, fontSize: 15 },
+  zoomedImage: { maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain', touchAction: 'pinch-zoom' },
+  lightboxHint: { color: '#fff', marginTop: 12, textAlign: 'center' },
   detailNoImage: { width: '100%', height: 260, display: 'grid', placeItems: 'center', background: '#e2e8f0', borderRadius: 10, color: '#64748b' },
   detailInfo: { padding: '12px 4px' },
   detailCategory: { color: '#64748b', background: '#e2e8f0', padding: '5px 9px', borderRadius: 20 },
