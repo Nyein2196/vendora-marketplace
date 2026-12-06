@@ -1,94 +1,267 @@
-import React, { useState, useEffect } from 'react';
+
+import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
+
 import {
   onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut
 } from 'firebase/auth';
+
 import {
   doc,
   getDoc,
   getDocs,
-  collection
+  setDoc,
+  collection,
+  serverTimestamp
 } from 'firebase/firestore';
+
 import { auth, db } from './firebase';
 
 function App() {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState('login');
+
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
   const [activePage, setActivePage] = useState('dashboard');
   const [error, setError] = useState('');
 
-  async function loadCustomers() {
-    setError('');
-    try {
-      const snapshot = await getDocs(collection(db, 'users'));
+  const requestRef = useRef(0);
 
-      const customerList = snapshot.docs
+  useEffect(() => {
+    return onAuthStateChanged(auth, async currentUser => {
+      const requestId = ++requestRef.current;
+
+      setUser(currentUser);
+      setRole(null);
+
+      if (!currentUser) {
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const result = await getDoc(
+          doc(db, 'users', currentUser.uid)
+        );
+
+        if (requestId !== requestRef.current) return;
+
+        const currentRole = result.exists()
+          ? result.data().role
+          : 'unknown';
+
+        setRole(currentRole);
+
+        if (currentRole === 'super_admin') {
+          await loadCustomers();
+        }
+      } catch (err) {
+        if (requestId === requestRef.current) {
+          setError('Account ဖတ်မရပါ။ ' + err.message);
+          setRole('error');
+        }
+      }
+
+      if (requestId === requestRef.current) {
+        setLoading(false);
+      }
+    });
+  }, []);
+
+  async function loadCustomers() {
+    try {
+      setError('');
+
+      const snapshot = await getDocs(
+        collection(db, 'users')
+      );
+
+      const list = snapshot.docs
         .map(item => ({
           id: item.id,
           ...item.data()
         }))
         .filter(item => item.role === 'customer');
 
-      setCustomers(customerList);
+      setCustomers(list);
     } catch (err) {
       setError('Customer စာရင်းဖတ်မရပါ။ ' + err.message);
     }
   }
 
-  useEffect(() => {
-    return onAuthStateChanged(auth, async currentUser => {
-      setUser(currentUser);
-      setRole(null);
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
 
-      if (currentUser) {
-        try {
-          const result = await getDoc(
-            doc(db, 'users', currentUser.uid)
-          );
+    try {
+      if (mode === 'register') {
+        const result = await createUserWithEmailAndPassword(
+          auth,
+          email,
+          password
+        );
 
-          const currentRole = result.exists()
-            ? result.data().role
-            : 'unknown';
-
-          setRole(currentRole);
-
-          if (currentRole === 'super_admin') {
-            await loadCustomers();
+        await setDoc(
+          doc(db, 'users', result.user.uid),
+          {
+            name,
+            email,
+            role: 'customer',
+            createdAt: serverTimestamp()
           }
-        } catch (err) {
-          setError('Account information ဖတ်မရပါ။');
-        }
-      }
+        );
 
-      setLoading(false);
-    });
-  }, []);
+        ++requestRef.current;
+        setUser(result.user);
+        setRole('customer');
+        setError('');
+      } else {
+        await signInWithEmailAndPassword(
+          auth,
+          email,
+          password
+        );
+      }
+    } catch (err) {
+      const messages = {
+        'auth/email-already-in-use': 'ဒီ Email ကို အသုံးပြုပြီးသားပါ။',
+        'auth/invalid-email': 'Email မှားနေပါတယ်။',
+        'auth/weak-password': 'Password အနည်းဆုံး ၆ လုံး ထည့်ပါ။',
+        'auth/invalid-credential': 'Email သို့မဟုတ် Password မှားနေပါတယ်။',
+        'permission-denied': 'Firebase ခွင့်ပြုချက် ပြဿနာရှိနေပါတယ်။'
+      };
+
+      setError(messages[err.code] || err.message);
+    }
+
+    setLoading(false);
+  }
 
   async function handleLogout() {
     await signOut(auth);
+    setActivePage('dashboard');
+    setMode('login');
+    setError('');
   }
 
   if (loading) {
-    return <div style={styles.center}>Loading VENDORA...</div>;
+    return (
+      <div style={styles.center}>
+        <h2>VENDORA</h2>
+        <p>Loading...</p>
+      </div>
+    );
   }
 
   if (!user) {
-    return <div style={styles.center}>
-      Login ဝင်ရန် လိုအပ်ပါသည်။
-    </div>;
+    return (
+      <main style={styles.container}>
+        <section style={styles.card}>
+          <h1>VENDORA</h1>
+          <p>Myanmar Online Marketplace</p>
+
+          <h2>
+            {mode === 'login' ? 'Login ဝင်ရန်' : 'အကောင့်ဖွင့်ရန်'}
+          </h2>
+
+          <form onSubmit={handleSubmit}>
+            {mode === 'register' && (
+              <input
+                style={styles.input}
+                placeholder="အမည်"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                required
+              />
+            )}
+
+            <input
+              style={styles.input}
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+            />
+
+            <input
+              style={styles.input}
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              minLength={6}
+              required
+            />
+
+            <button
+              style={styles.button}
+              disabled={loading}
+            >
+              {loading
+                ? 'ခဏစောင့်ပါ...'
+                : mode === 'login'
+                  ? 'Login'
+                  : 'Register'}
+            </button>
+          </form>
+
+          {error && <p style={styles.error}>{error}</p>}
+
+          <button
+            style={styles.switch}
+            onClick={() => {
+              setMode(mode === 'login' ? 'register' : 'login');
+              setError('');
+            }}
+          >
+            {mode === 'login'
+              ? 'အကောင့်မရှိသေးဘူးလား? Register'
+              : 'အကောင့်ရှိပြီးသားလား? Login'}
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (role === 'error' || role === 'unknown') {
+    return (
+      <div style={styles.center}>
+        <h2>Account ပြဿနာရှိနေပါတယ်</h2>
+        <p>{error || 'Account Role မတွေ့ပါ။'}</p>
+        <button style={styles.button} onClick={handleLogout}>
+          Logout
+        </button>
+      </div>
+    );
   }
 
   if (role !== 'super_admin') {
     return (
-      <div style={styles.center}>
-        <h2>Access Denied</h2>
-        <p>Admin ခွင့်ပြုချက် မရှိပါ။</p>
-        <button onClick={handleLogout}>Logout</button>
-      </div>
+      <main style={styles.container}>
+        <section style={styles.card}>
+          <h1>VENDORA</h1>
+          <h2>Customer Account</h2>
+          <p>{user.email}</p>
+          <p>Welcome to VENDORA!</p>
+          <button style={styles.logout} onClick={handleLogout}>
+            Logout
+          </button>
+        </section>
+      </main>
     );
   }
 
@@ -101,28 +274,26 @@ function App() {
     <main style={styles.container}>
       <section style={styles.dashboard}>
         <h1>VENDORA</h1>
-        <p>Super Admin Dashboard</p>
+        <h2>Super Admin Dashboard</h2>
         <p>{user.email}</p>
 
         {activePage === 'dashboard' ? (
-          <>
-            <div style={styles.grid}>
-              <button
-                style={styles.box}
-                onClick={() => setActivePage('customers')}
-              >
-                👥
-                <h3>Customers</h3>
-                <p>{customers.length} Customers</p>
-              </button>
+          <div style={styles.grid}>
+            <button
+              style={styles.box}
+              onClick={() => setActivePage('customers')}
+            >
+              👥
+              <h3>Customers</h3>
+              <p>{customers.length} Customers</p>
+            </button>
 
-              <div style={styles.box}>🏪<h3>Sellers</h3></div>
-              <div style={styles.box}>📦<h3>Products</h3></div>
-              <div style={styles.box}>🛒<h3>Orders</h3></div>
-              <div style={styles.box}>📊<h3>Reports</h3></div>
-              <div style={styles.box}>⚙️<h3>Settings</h3></div>
-            </div>
-          </>
+            <div style={styles.box}>🏪<h3>Sellers</h3></div>
+            <div style={styles.box}>📦<h3>Products</h3></div>
+            <div style={styles.box}>🛒<h3>Orders</h3></div>
+            <div style={styles.box}>📊<h3>Reports</h3></div>
+            <div style={styles.box}>⚙️<h3>Settings</h3></div>
+          </div>
         ) : (
           <>
             <h2>👥 Customers Management</h2>
@@ -130,7 +301,7 @@ function App() {
 
             <input
               style={styles.input}
-              placeholder="Customer အမည် သို့မဟုတ် Email ရှာရန်"
+              placeholder="အမည် သို့မဟုတ် Email ရှာရန်"
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
@@ -184,7 +355,18 @@ const styles = {
     minHeight: '100vh',
     display: 'grid',
     placeContent: 'center',
-    textAlign: 'center'
+    textAlign: 'center',
+    padding: 20
+  },
+  card: {
+    background: 'white',
+    width: '100%',
+    maxWidth: 400,
+    margin: '30px auto',
+    padding: 28,
+    borderRadius: 16,
+    textAlign: 'center',
+    boxSizing: 'border-box'
   },
   dashboard: {
     background: 'white',
@@ -192,7 +374,8 @@ const styles = {
     margin: '20px auto',
     padding: 24,
     borderRadius: 16,
-    textAlign: 'center'
+    textAlign: 'center',
+    boxSizing: 'border-box'
   },
   grid: {
     display: 'grid',
@@ -219,7 +402,7 @@ const styles = {
   input: {
     width: '100%',
     padding: 14,
-    margin: '12px 0',
+    margin: '8px 0',
     border: '1px solid #ddd',
     borderRadius: 8,
     boxSizing: 'border-box',
@@ -234,6 +417,13 @@ const styles = {
     border: 0,
     borderRadius: 8,
     fontSize: 16
+  },
+  switch: {
+    marginTop: 18,
+    border: 0,
+    background: 'transparent',
+    color: '#2563eb',
+    fontSize: 15
   },
   logout: {
     width: '100%',
