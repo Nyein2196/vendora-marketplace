@@ -45,6 +45,9 @@ function App() {
   const [users, setUsers] = useState([]);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [detailQuantity, setDetailQuantity] = useState(1);
   const [cart, setCart] = useState([]);
 
   const [productName, setProductName] = useState('');
@@ -52,6 +55,7 @@ function App() {
   const [productStock, setProductStock] = useState('');
   const [productCategory, setProductCategory] = useState('အထွေထွေ');
   const [productImage, setProductImage] = useState('');
+  const [productDescription, setProductDescription] = useState('');
   const [editingProduct, setEditingProduct] = useState(null);
 
   const [page, setPage] = useState('dashboard');
@@ -173,7 +177,8 @@ function App() {
 
   function clearProductForm() {
     setProductName(''); setProductPrice(''); setProductStock('');
-    setProductCategory('အထွေထွေ'); setProductImage(''); setEditingProduct(null);
+    setProductCategory('အထွေထွေ'); setProductImage('');
+    setProductDescription(''); setEditingProduct(null);
   }
 
   async function saveProduct(e) {
@@ -186,7 +191,9 @@ function App() {
     try {
       const data = {
         name: productName.trim(), price, stock, category: productCategory,
-        imageUrl: productImage.trim(), sellerId: user.uid,
+        imageUrl: productImage.trim(),
+        description: productDescription.trim(),
+        sellerId: user.uid,
         sellerName: storeName || name, updatedAt: serverTimestamp()
       };
       if (editingProduct) {
@@ -204,7 +211,9 @@ function App() {
   function editProduct(p) {
     setEditingProduct(p.id); setProductName(p.name || '');
     setProductPrice(String(p.price || '')); setProductStock(String(p.stock ?? ''));
-    setProductCategory(p.category || 'အထွေထွေ'); setProductImage(p.imageUrl || '');
+    setProductCategory(p.category || 'အထွေထွေ');
+    setProductImage(p.imageUrl || '');
+    setProductDescription(p.description || '');
     window.scrollTo(0, 0);
   }
 
@@ -224,17 +233,24 @@ function App() {
     } catch (e) { setError('အတည်ပြုမရပါ။ ' + e.message); }
   }
 
-  function addToCart(p) {
+  function addToCart(p, requestedQuantity = 1) {
+    const quantity = Math.max(1, Math.floor(Number(requestedQuantity) || 1));
     if (Number(p.stock) < 1) return setError('Stock ကုန်နေပါပြီ။');
+    if (quantity > Number(p.stock)) return setError('ရွေးထားသော အရေအတွက်သည် Stock ထက်များနေပါသည်။');
     setCart(old => {
       const found = old.find(x => x.id === p.id);
       if (found) {
-        if (found.quantity >= Number(p.stock)) { setError('Stock ထက်ပိုမှာယူလို့မရပါ။'); return old; }
-        return old.map(x => x.id === p.id ? { ...x, quantity: x.quantity + 1 } : x);
+        if (found.quantity + quantity > Number(p.stock)) {
+          setError('Cart ထဲရှိ အရေအတွက်နှင့် ပေါင်းလျှင် Stock ထက်ကျော်နေပါသည်။');
+          return old;
+        }
+        return old.map(x => x.id === p.id
+          ? { ...x, quantity: x.quantity + quantity } : x);
       }
-      return [...old, { ...p, quantity: 1 }];
+      return [...old, { ...p, quantity }];
     });
-    setSuccess('Cart ထဲထည့်ပြီးပါပြီ။'); setError('');
+    setSuccess('Cart ထဲထည့်ပြီးပါပြီ။');
+    setError('');
   }
 
   function changeQuantity(id, amount) {
@@ -421,6 +437,7 @@ function App() {
           <option>အထွေထွေ</option><option>အဝတ်အထည်</option><option>အလှကုန်</option><option>အစားအသောက်</option><option>လျှပ်စစ်ပစ္စည်း</option><option>ကွန်ပျူတာပစ္စည်း</option><option>အခြား</option>
         </select>
         <input style={s.input} type="url" placeholder="ဓာတ်ပုံ URL (မဖြစ်မနေမလို)" value={productImage} onChange={e => setProductImage(e.target.value)} />
+        <textarea style={s.input} rows="4" placeholder="ပစ္စည်းအသေးစိတ်ဖော်ပြချက် (အရောင်၊ အရွယ်အစား၊ အသုံးပြုပုံ စသည်)" value={productDescription} onChange={e => setProductDescription(e.target.value)} />
         <button style={s.button} disabled={busy}>{editingProduct ? 'ပြင်ဆင်သိမ်းရန်' : 'ပစ္စည်းတင်ရန်'}</button>
         {editingProduct && <button type="button" style={s.secondary} onClick={clearProductForm}>မပြင်တော့ပါ</button>}
       </form>
@@ -479,9 +496,28 @@ function App() {
           <p>Delivery Fee: Admin က သတ်မှတ်ပြီးနောက် ပြသပါမည်။</p>
           <button style={s.button} disabled={busy}>Order တင်မည်</button>
         </form>}
+      </> : page === 'product-detail' && selectedProduct ? <>
+        <CustomerProductDetail
+          product={products.find(p => p.id === selectedProduct.id) || selectedProduct}
+          quantity={detailQuantity}
+          setQuantity={setDetailQuantity}
+          addToCart={addToCart}
+          onBack={() => { setPage('market'); setDetailQuantity(1); }}
+        />
+      </> : page === 'order-detail' && selectedOrder ? <>
+        <CustomerOrderTracking
+          order={orders.find(o => o.id === selectedOrder.id) || selectedOrder}
+          onBack={() => setPage('orders')}
+        />
+        <button style={s.secondary} onClick={() => loadOrders('customer')}>အခြေအနေ Refresh လုပ်ရန်</button>
       </> : page === 'orders' ? <>
         <h2>📋 ကျွန်ုပ်၏ Order များ</h2><button style={s.secondary} onClick={() => loadOrders('customer')}>Refresh</button>
-        {orders.map(o => <OrderCard key={o.id} order={o} role="customer" />)}
+        {orders.map(o => <OrderCard
+          key={o.id}
+          order={o}
+          role="customer"
+          onTrack={() => { setSelectedOrder(o); setPage('order-detail'); }}
+        />)}
         {orders.length === 0 && <p>Order မရှိသေးပါ။</p>}
       </> : <>
         <h2>🛍️ ပစ္စည်းများ ဝယ်ယူရန်</h2>
@@ -492,6 +528,11 @@ function App() {
           {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={s.marketImage} /> : <div style={s.noImage}>ဓာတ်ပုံမရှိပါ</div>}
           <strong>{p.name}</strong><p style={s.price}>{money(p.price)}</p>
           <small>ဆိုင်: {p.sellerName || 'Seller'}</small><p>Stock: {p.stock}</p>
+          <button style={s.secondary} onClick={() => {
+            setSelectedProduct(p);
+            setDetailQuantity(1);
+            setPage('product-detail');
+          }}>အသေးစိတ်ကြည့်ရန်</button>
           <button style={s.button} disabled={Number(p.stock) <= 0} onClick={() => addToCart(p)}>Cart ထဲထည့်ရန်</button>
         </div>)}</div>
         {visible.length === 0 && <p>ပစ္စည်းမတွေ့ပါ။</p>}
@@ -565,7 +606,7 @@ function App() {
   </section></main>;
 }
 
-function OrderCard({ order, role, update, busy }) {
+function OrderCard({ order, role, update, busy, onTrack }) {
   const deliveryFee = Number(order.deliveryFee || 0);
   const totalPayable = Number(order.totalPayable ?? (Number(order.total || 0) + deliveryFee));
   return <div style={s.item}>
@@ -580,6 +621,7 @@ function OrderCard({ order, role, update, busy }) {
     <strong>COD စုစုပေါင်း: {money(totalPayable)}</strong>
     {order.assignedDeliveryName && <p>ပို့ဆောင်သူ: {order.assignedDeliveryName} ({order.assignedDeliveryPhone})</p>}
     <p>ငွေပေးချေမှု: COD</p>
+    {role === 'customer' && onTrack && <button style={s.button} onClick={onTrack}>🚚 ပို့ဆောင်မှု အသေးစိတ်ကြည့်ရန်</button>}
     {role === 'seller' && update && <div>
       {order.status === 'pending' && <>
         <button style={s.approve} disabled={busy} onClick={() => update(order, 'accepted')}>လက်ခံမည်</button>
@@ -587,6 +629,135 @@ function OrderCard({ order, role, update, busy }) {
       </>}
       {order.status === 'accepted' && <button style={s.approve} disabled={busy} onClick={() => update(order, 'shipped')}>ပစ္စည်းအသင့်ဖြစ် / Seller ပို့ရန်</button>}
     </div>}
+  </div>;
+}
+
+function CustomerProductDetail({ product, quantity, setQuantity, addToCart, onBack }) {
+  const stock = Math.max(0, Number(product.stock || 0));
+  const safeQuantity = Math.min(Math.max(1, Number(quantity) || 1), Math.max(1, stock));
+  const subtotal = Number(product.price || 0) * safeQuantity;
+
+  return <div style={s.detailPage}>
+    <button style={s.secondary} onClick={onBack}>← ပစ္စည်းစာရင်းသို့ ပြန်သွားရန်</button>
+    {product.imageUrl
+      ? <img src={product.imageUrl} alt={product.name} style={s.detailImage} />
+      : <div style={s.detailNoImage}>ဓာတ်ပုံမရှိပါ</div>}
+    <div style={s.detailInfo}>
+      <small style={s.detailCategory}>{product.category || 'အထွေထွေ'}</small>
+      <h2 style={s.detailName}>{product.name}</h2>
+      <h2 style={s.detailPrice}>{money(product.price)}</h2>
+      <p style={stock > 0 ? s.inStock : s.outOfStock}>
+        {stock > 0 ? `လက်ကျန် Stock: ${stock}` : 'Stock ကုန်နေပါပြီ'}
+      </p>
+      <div style={s.detailDivider} />
+      <h3>ဆိုင်အချက်အလက်</h3>
+      <p>ဆိုင်အမည်: <strong>{product.sellerName || 'Seller'}</strong></p>
+      <div style={s.detailDivider} />
+      <h3>ပစ္စည်းအသေးစိတ်</h3>
+      <p style={s.descriptionText}>
+        {product.description?.trim() || 'ဒီပစ္စည်းအတွက် အသေးစိတ်ဖော်ပြချက် မထည့်ရသေးပါ။'}
+      </p>
+      <div style={s.detailDivider} />
+      <h3>အရေအတွက် ရွေးချယ်ရန်</h3>
+      <div style={s.quantityPicker}>
+        <button
+          type="button"
+          style={s.quantityButton}
+          disabled={stock <= 0 || safeQuantity <= 1}
+          onClick={() => setQuantity(Math.max(1, safeQuantity - 1))}
+        >−</button>
+        <strong style={s.quantityValue}>{safeQuantity}</strong>
+        <button
+          type="button"
+          style={s.quantityButton}
+          disabled={stock <= 0 || safeQuantity >= stock}
+          onClick={() => setQuantity(Math.min(stock, safeQuantity + 1))}
+        >+</button>
+      </div>
+      <div style={s.detailSubtotal}>
+        <span>စုစုပေါင်း</span><strong>{money(subtotal)}</strong>
+      </div>
+      <button
+        style={s.button}
+        disabled={stock <= 0}
+        onClick={() => {
+          addToCart(product, safeQuantity);
+          setQuantity(1);
+        }}
+      >🛒 Cart ထဲထည့်ရန်</button>
+    </div>
+  </div>;
+}
+
+function CustomerOrderTracking({ order, onBack }) {
+  const deliveryStatus = order.deliveryStatus || 'unassigned';
+  const sellerAccepted = ['accepted', 'shipped', 'delivered'].includes(order.status);
+  const deliveryAssigned = deliveryStatus !== 'unassigned';
+  const deliveryPickedUp = ['picked_up', 'delivering', 'delivered'].includes(deliveryStatus);
+  const deliveryStarted = ['delivering', 'delivered'].includes(deliveryStatus);
+  const delivered = deliveryStatus === 'delivered';
+  const failed = deliveryStatus === 'failed';
+  const feeSet = deliveryAssigned;
+  const totalPayable = Number(order.totalPayable ?? (Number(order.total || 0) + Number(order.deliveryFee || 0)));
+
+  const steps = [
+    { title: 'Order တင်ပြီး', detail: 'သင့် Order ကို လက်ခံရရှိပါပြီ။', done: true },
+    { title: 'Seller က Order လက်ခံပြီး', detail: sellerAccepted ? 'ဆိုင်က Order ကို လက်ခံထားပါသည်။' : order.status === 'rejected' ? 'ဆိုင်က Order ကို ပယ်ချထားပါသည်။' : 'ဆိုင်၏ အတည်ပြုချက်ကို စောင့်ဆိုင်းနေပါသည်။', done: sellerAccepted, rejected: order.status === 'rejected' },
+    { title: 'Delivery သမား တာဝန်ပေးပြီး', detail: deliveryAssigned ? `${order.assignedDeliveryName || 'Delivery သမား'} ကို တာဝန်ပေးထားပါသည်။` : 'Admin က ပို့ဆောင်သူ သတ်မှတ်ပေးရန် စောင့်ဆိုင်းနေပါသည်။', done: deliveryAssigned },
+    { title: 'ဆိုင်မှ ပစ္စည်းယူပြီး', detail: deliveryPickedUp ? 'Delivery သမားက ဆိုင်မှ ပစ္စည်းယူပြီးပါပြီ။' : 'ဆိုင်မှ ပစ္စည်းယူရန် စောင့်ဆိုင်းနေပါသည်။', done: deliveryPickedUp },
+    { title: 'ဝယ်သူထံ ပို့ဆောင်နေသည်', detail: deliveryStarted ? 'သင့်ထံသို့ ပို့ဆောင်နေပါသည်။' : 'ပို့ဆောင်မှု စတင်ရန် စောင့်ဆိုင်းနေပါသည်။', done: deliveryStarted },
+    { title: 'ပစ္စည်းရောက်ရှိပြီး', detail: delivered ? 'Order ကို ပို့ဆောင်ပြီးပါပြီ။' : 'ပစ္စည်းလက်ခံရရှိရန် စောင့်ဆိုင်းနေပါသည်။', done: delivered },
+  ];
+
+  return <div style={s.item}>
+    <button style={s.secondary} onClick={onBack}>← Order စာရင်းသို့ ပြန်သွားရန်</button>
+    <h2 style={s.trackHeading}>🚚 Order Tracking</h2>
+    <strong>Order ID: {order.id.slice(0, 8)}</strong>
+    {order.status === 'rejected' && <p style={s.error}>Seller က ဒီ Order ကို ပယ်ချထားပါတယ်။ Admin သို့ ဆက်သွယ်ပါ။</p>}
+    {failed && <p style={s.error}>ပို့ဆောင်မှု မအောင်မြင်ပါ။ VENDORA Admin ထံ ဆက်သွယ်ပါ။</p>}
+    {delivered && <p style={s.success}>🎉 သင့်ပစ္စည်းကို ပို့ဆောင်ပြီးပါပြီ။</p>}
+
+    <h3>ပို့ဆောင်မှု အဆင့်များ</h3>
+    <div style={s.timeline}>
+      {steps.map((step, index) => (
+        <div style={s.timelineRow} key={step.title}>
+          <div style={s.timelineRail}>
+            <div style={{
+              ...s.timelineDot,
+              ...(step.done ? s.timelineDotDone : {}),
+              ...(step.rejected ? s.timelineDotFailed : {})
+            }}>{step.done ? '✓' : index + 1}</div>
+            {index !== steps.length - 1 && <div style={{
+              ...s.timelineLine,
+              ...(step.done && steps[index + 1].done ? s.timelineLineDone : {})
+            }} />}
+          </div>
+          <div style={s.timelineText}>
+            <strong style={step.done ? s.timelineTitleDone : s.timelineTitle}>{step.title}</strong>
+            <p>{step.detail}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <h3>ပို့ဆောင်ရေး အချက်အလက်</h3>
+    <p>Seller: {order.sellerName || '—'}</p>
+    <p>ပို့ဆောင်သူ: {order.assignedDeliveryName || 'မသတ်မှတ်ရသေးပါ'}</p>
+    <p>ပို့ဆောင်သူဖုန်း: {order.assignedDeliveryPhone || 'မသတ်မှတ်ရသေးပါ'}</p>
+    <p>ပို့ဆောင်မှုအမျိုးအစား: {order.deliveryType === 'partner' ? 'Delivery Partner' : order.deliveryType === 'own_team' ? 'VENDORA ကိုယ်ပိုင်အဖွဲ့' : 'မသတ်မှတ်ရသေးပါ'}</p>
+
+    <h3>Order အချက်အလက်</h3>
+    {(order.items || []).map((item, index) => (
+      <div style={s.trackItem} key={`${item.productId || item.name}-${index}`}>
+        <span>{item.name} × {item.quantity}</span>
+        <strong>{money(Number(item.price) * Number(item.quantity))}</strong>
+      </div>
+    ))}
+    <div style={s.totalRow}><span>ပစ္စည်းဖိုး</span><strong>{money(order.total)}</strong></div>
+    <div style={s.totalRow}><span>Delivery Fee</span><strong>{feeSet ? money(order.deliveryFee) : 'Admin သတ်မှတ်ရန် စောင့်နေသည်'}</strong></div>
+    <div style={s.totalPayable}><span>COD စုစုပေါင်း</span><strong>{feeSet ? money(totalPayable) : 'ပို့ခသတ်မှတ်ပြီးမှ အတည်ပြုမည်'}</strong></div>
+    <p>ငွေပေးချေမှု: ပစ္စည်းရောက်မှ ငွေချေ (COD)</p>
+    <p>ပို့ဆောင်ရမည့် လိပ်စာ: {order.deliveryAddress}</p>
   </div>;
 }
 
@@ -651,6 +822,21 @@ const s = {
   image: { width: '100%', maxWidth: 180, height: 140, objectFit: 'cover', borderRadius: 8 },
   gridProducts: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 12, marginTop: 15, textAlign: 'left' },
   product: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, overflowWrap: 'anywhere' },
+  detailPage: { textAlign: 'left', background: '#fff', borderRadius: 12, overflow: 'hidden' },
+  detailImage: { width: '100%', maxHeight: 360, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
+  detailNoImage: { width: '100%', height: 260, display: 'grid', placeItems: 'center', background: '#e2e8f0', borderRadius: 10, color: '#64748b' },
+  detailInfo: { padding: '12px 4px' },
+  detailCategory: { color: '#64748b', background: '#e2e8f0', padding: '5px 9px', borderRadius: 20 },
+  detailName: { marginBottom: 6, overflowWrap: 'anywhere' },
+  detailPrice: { color: '#1d4ed8', margin: '8px 0' },
+  inStock: { color: '#15803d', fontWeight: 'bold' },
+  outOfStock: { color: '#dc2626', fontWeight: 'bold' },
+  detailDivider: { height: 1, background: '#e2e8f0', margin: '16px 0' },
+  descriptionText: { whiteSpace: 'pre-wrap', lineHeight: 1.6, color: '#334155' },
+  quantityPicker: { display: 'flex', alignItems: 'center', gap: 18, margin: '12px 0' },
+  quantityButton: { width: 42, height: 42, border: 0, borderRadius: 9, background: '#dbeafe', color: '#1d4ed8', fontSize: 22 },
+  quantityValue: { minWidth: 30, textAlign: 'center', fontSize: 18 },
+  detailSubtotal: { display: 'flex', justifyContent: 'space-between', padding: 12, margin: '12px 0', background: '#eff6ff', borderRadius: 8 },
   marketImage: { width: '100%', height: 135, objectFit: 'cover', borderRadius: 8 },
   noImage: { height: 135, display: 'grid', placeItems: 'center', background: '#e2e8f0', borderRadius: 8 },
   price: { color: '#1d4ed8', fontWeight: 'bold' },
@@ -659,7 +845,22 @@ const s = {
   logout: { width: '100%', padding: 14, marginTop: 20, background: '#dc2626', color: 'white', border: 0, borderRadius: 8 },
   error: { color: '#dc2626', overflowWrap: 'anywhere' },
   success: { color: '#15803d', overflowWrap: 'anywhere' },
-  muted: { color: '#64748b', fontSize: 13 }
+  muted: { color: '#64748b', fontSize: 13 },
+  trackHeading: { color: '#1d4ed8', marginTop: 8 },
+  timeline: { textAlign: 'left', margin: '18px 0 24px' },
+  timelineRow: { display: 'flex', minHeight: 70, gap: 12 },
+  timelineRail: { width: 30, display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 },
+  timelineDot: { width: 28, height: 28, borderRadius: 20, background: '#cbd5e1', color: '#475569', display: 'grid', placeItems: 'center', fontWeight: 'bold', fontSize: 13 },
+  timelineDotDone: { background: '#16a34a', color: 'white' },
+  timelineDotFailed: { background: '#dc2626', color: 'white' },
+  timelineLine: { width: 3, flex: 1, minHeight: 35, background: '#cbd5e1' },
+  timelineLineDone: { background: '#16a34a' },
+  timelineText: { paddingBottom: 16, flex: 1 },
+  timelineTitle: { color: '#64748b' },
+  timelineTitleDone: { color: '#15803d' },
+  trackItem: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', borderBottom: '1px solid #e2e8f0' },
+  totalRow: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0' },
+  totalPayable: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: 12, marginTop: 8, background: '#dbeafe', borderRadius: 8, color: '#1e40af', fontWeight: 'bold' }
 };
 
 ReactDOM.createRoot(document.getElementById('root')).render(
