@@ -55,6 +55,8 @@ function App() {
   const [productStock, setProductStock] = useState('');
   const [productCategory, setProductCategory] = useState('အထွေထွေ');
   const [productImage, setProductImage] = useState('');
+  const [productImages, setProductImages] = useState([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [productDescription, setProductDescription] = useState('');
   const [editingProduct, setEditingProduct] = useState(null);
 
@@ -177,65 +179,74 @@ function App() {
 
   function clearProductForm() {
     setProductName(''); setProductPrice(''); setProductStock('');
-    setProductCategory('အထွေထွေ'); setProductImage('');
+    setProductCategory('အထွေထွေ'); setProductImage(''); setProductImages([]);
     setProductDescription(''); setEditingProduct(null);
   }
 
-  // ဖုန်း Gallery/Camera မှ ရွေးထားသောပုံကို အရွယ်အစားလျှော့ပြီး
-  // Firestore document ထဲတွင် သိမ်းနိုင်သော data URL အဖြစ် ပြောင်းပေးသည်။
-  async function handleProductImageFile(e) {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('ဓာတ်ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။');
+  // Upload product photos directly to Cloudinary using the unsigned preset.
+  async function handleProductImageFiles(e) {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const remaining = 5 - productImages.length;
+    if (remaining <= 0) {
+      setError('ပစ္စည်းတစ်ခုလျှင် ပုံအများဆုံး ၅ ပုံသာ တင်နိုင်ပါတယ်။');
       e.target.value = '';
       return;
     }
-    if (file.size > 12 * 1024 * 1024) {
-      setError('ဓာတ်ပုံအရွယ်အစား 12MB ထက် မကြီးရပါ။');
-      e.target.value = '';
-      return;
-    }
-
-    try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('ဓာတ်ပုံဖတ်မရပါ။'));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('ဒီဓာတ်ပုံကို ဖွင့်မရပါ။'));
-          img.onload = () => {
-            const maxSide = 1000;
-            const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return reject(new Error('ဓာတ်ပုံပြင်ဆင်မရပါ။'));
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-            let quality = 0.72;
-            let result = canvas.toDataURL('image/jpeg', quality);
-            while (result.length > 650000 && quality > 0.35) {
-              quality -= 0.08;
-              result = canvas.toDataURL('image/jpeg', quality);
-            }
-            if (result.length > 700000) {
-              return reject(new Error('ဓာတ်ပုံအရွယ်အစား ကြီးနေသေးပါတယ်။ ပိုသေးတဲ့ပုံကို ရွေးပါ။'));
-            }
-            resolve(result);
-          };
-          img.src = reader.result;
-        };
-        reader.readAsDataURL(file);
-      });
-      setProductImage(dataUrl);
+    const chosen = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setError('ပုံ ၅ ပုံအထိသာ ထည့်နိုင်လို့ ကျန်ပုံတွေကို မထည့်ထားပါဘူး။');
+    } else {
       setError('');
-      setSuccess('ဓာတ်ပုံရွေးပြီးပါပြီ။ Preview ကိုစစ်ပြီး ပစ္စည်းသိမ်းနိုင်ပါပြီ။');
-    } catch (err) {
-      setError(err.message || 'ဓာတ်ပုံထည့်မရပါ။');
     }
-    e.target.value = '';
+    for (const file of chosen) {
+      if (!file.type.startsWith('image/')) {
+        setError('ဓာတ်ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။');
+        e.target.value = '';
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setError('ပုံတစ်ပုံလျှင် 10MB ထက် မကြီးရပါ။');
+        e.target.value = '';
+        return;
+      }
+    }
+
+    setUploadingImages(true);
+    try {
+      const uploaded = [];
+      for (const file of chosen) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('upload_preset', 'vendora_upload');
+        formData.append('folder', 'vendora/products');
+        const response = await fetch(
+          'https://api.cloudinary.com/v1_1/z6ypaa5l/image/upload',
+          { method: 'POST', body: formData }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.secure_url) {
+          throw new Error(result.error?.message || 'Cloudinary သို့ ပုံတင်မရပါ။');
+        }
+        uploaded.push(result.secure_url);
+      }
+      setProductImages(old => [...old, ...uploaded].slice(0, 5));
+      if (!productImage && uploaded.length) setProductImage(uploaded[0]);
+      setSuccess(`${uploaded.length} ပုံ တင်ပြီးပါပြီ။`);
+      setError('');
+    } catch (err) {
+      setError('ပုံတင်မရပါ။ ' + (err.message || 'ပြန်စမ်းကြည့်ပါ။'));
+    } finally {
+      setUploadingImages(false);
+      e.target.value = '';
+    }
+  }
+
+  function removeProductImage(url) {
+    setProductImages(old => old.filter(item => item !== url));
+    if (productImage === url) {
+      setProductImage(productImages.find(item => item !== url) || '');
+    }
   }
 
   async function saveProduct(e) {
@@ -248,7 +259,8 @@ function App() {
     try {
       const data = {
         name: productName.trim(), price, stock, category: productCategory,
-        imageUrl: productImage.trim(),
+        imageUrl: (productImages[0] || productImage || '').trim(),
+        imageUrls: productImages.length ? productImages : (productImage.trim() ? [productImage.trim()] : []),
         description: productDescription.trim(),
         sellerId: user.uid,
         sellerName: storeName || name, updatedAt: serverTimestamp()
@@ -270,6 +282,7 @@ function App() {
     setProductPrice(String(p.price || '')); setProductStock(String(p.stock ?? ''));
     setProductCategory(p.category || 'အထွေထွေ');
     setProductImage(p.imageUrl || '');
+    setProductImages(Array.isArray(p.imageUrls) && p.imageUrls.length ? p.imageUrls : (p.imageUrl ? [p.imageUrl] : []));
     setProductDescription(p.description || '');
     window.scrollTo(0, 0);
   }
@@ -493,22 +506,32 @@ function App() {
         <select style={s.input} value={productCategory} onChange={e => setProductCategory(e.target.value)}>
           <option>အထွေထွေ</option><option>အဝတ်အထည်</option><option>အလှကုန်</option><option>အစားအသောက်</option><option>လျှပ်စစ်ပစ္စည်း</option><option>ကွန်ပျူတာပစ္စည်း</option><option>အခြား</option>
         </select>
-        <label style={s.uploadLabel}>📷 ဖုန်းထဲမှ ဓာတ်ပုံရွေးရန်
+        <label style={s.uploadLabel}>📷 ဖုန်း Gallery မှ ပုံများရွေးရန် (အများဆုံး ၅ ပုံ)
           <input
             style={s.fileInput}
             type="file"
             accept="image/*"
-            onChange={handleProductImageFile}
+            multiple
+            onChange={handleProductImageFiles}
+            disabled={uploadingImages || productImages.length >= 5}
           />
         </label>
-        <small style={s.helpText}>Gallery ထဲကပုံရွေးနိုင်ပြီး ဖုန်းအချို့တွင် Camera ဖြင့်လည်း ရိုက်နိုင်ပါတယ်။ ပုံကို အလိုအလျောက် အရွယ်အစားလျှော့ပေးပါမယ်။</small>
-        <input style={s.input} type="url" placeholder="သို့မဟုတ် ဓာတ်ပုံ URL ထည့်ရန် (မဖြစ်မနေမလို)" value={productImage.startsWith('data:image/') ? '' : productImage} onChange={e => setProductImage(e.target.value)} />
-        {productImage && <div style={s.imagePreviewWrap}>
-          <img src={productImage} alt="ပစ္စည်းဓာတ်ပုံ Preview" style={s.imagePreview} />
-          <button type="button" style={s.secondary} onClick={() => setProductImage('')}>ဓာတ်ပုံဖယ်ရှားရန်</button>
-        </div>}
+        <small style={s.helpText}>
+          ပုံတစ်ပုံလျှင် 10MB အထိ။ Camera နဲ့ရိုက်ပြီးလည်း ရွေးနိုင်ပါတယ်။
+          {` ${productImages.length}/5 ပုံ`}
+        </small>
+        {uploadingImages && <p style={s.success}>Cloudinary သို့ ပုံတင်နေပါတယ်… ခဏစောင့်ပါ။</p>}
+        <div style={s.multiImagePreview}>
+          {productImages.map((url, index) => <div style={s.multiImageItem} key={url}>
+            <img src={url} alt={`ပစ္စည်းပုံ ${index + 1}`} style={s.multiImageThumb} />
+            <small>{index === 0 ? 'အဓိကပုံ' : `ပုံ ${index + 1}`}</small>
+            <button type="button" style={s.reject} onClick={() => removeProductImage(url)}>ဖယ်ရှား</button>
+          </div>)}
+        </div>
+        <input style={s.input} type="url" placeholder="သို့မဟုတ် ပုံ URL တစ်ခု ထည့်ရန် (မဖြစ်မနေမလို)" value={productImage.startsWith('data:image/') ? '' : (productImages.length ? '' : productImage)} onChange={e => { setProductImage(e.target.value); setProductImages(e.target.value.trim() ? [e.target.value.trim()] : []); }} />
+
         <textarea style={s.input} rows="4" placeholder="ပစ္စည်းအသေးစိတ်ဖော်ပြချက် (အရောင်၊ အရွယ်အစား၊ အသုံးပြုပုံ စသည်)" value={productDescription} onChange={e => setProductDescription(e.target.value)} />
-        <button style={s.button} disabled={busy}>{editingProduct ? 'ပြင်ဆင်သိမ်းရန်' : 'ပစ္စည်းတင်ရန်'}</button>
+        <button style={s.button} disabled={busy || uploadingImages}>{editingProduct ? 'ပြင်ဆင်သိမ်းရန်' : 'ပစ္စည်းတင်ရန်'}</button>
         {editingProduct && <button type="button" style={s.secondary} onClick={clearProductForm}>မပြင်တော့ပါ</button>}
       </form>
       <h3>ကျွန်ုပ်၏ ပစ္စည်းများ ({products.length})</h3>
@@ -703,40 +726,41 @@ function OrderCard({ order, role, update, busy, onTrack }) {
 }
 
 function CustomerProductDetail({ product, quantity, setQuantity, addToCart, onBack }) {
+  const galleryImages = Array.isArray(product.imageUrls) && product.imageUrls.length
+    ? product.imageUrls
+    : (product.imageUrl ? [product.imageUrl] : []);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [imageZoomOpen, setImageZoomOpen] = useState(false);
+  const activeImage = galleryImages[Math.min(activeImageIndex, Math.max(0, galleryImages.length - 1))];
   const stock = Math.max(0, Number(product.stock || 0));
   const safeQuantity = Math.min(Math.max(1, Number(quantity) || 1), Math.max(1, stock));
   const subtotal = Number(product.price || 0) * safeQuantity;
 
   return <div style={s.detailPage}>
     <button style={s.secondary} onClick={onBack}>← ပစ္စည်းစာရင်းသို့ ပြန်သွားရန်</button>
-    {product.imageUrl
-      ? <button
-          type="button"
-          style={s.zoomImageButton}
-          onClick={() => setImageZoomOpen(true)}
-          aria-label="ဓာတ်ပုံကို အပြည့်ကြည့်ရန်"
-        >
-          <img src={product.imageUrl} alt={product.name} style={s.detailImage} />
-          <span style={s.zoomHint}>🔍 ပုံကိုနှိပ်ပြီး အနီးကပ်ကြည့်ရန်</span>
-        </button>
+    {activeImage
+      ? <div style={s.galleryWrap}>
+          <button type="button" style={s.zoomImageButton} onClick={() => setImageZoomOpen(true)}>
+            <img src={activeImage} alt={product.name} style={s.detailImage} />
+            <span style={s.zoomHint}>🔍 ပုံကိုနှိပ်ပြီး အနီးကပ်ကြည့်ရန်</span>
+          </button>
+          {galleryImages.length > 1 && <div style={s.galleryThumbs}>
+            {galleryImages.map((url, index) => <button type="button" key={`${url}-${index}`}
+              style={{ ...s.galleryThumbButton, ...(index === activeImageIndex ? s.galleryThumbActive : {}) }}
+              onClick={() => setActiveImageIndex(index)}>
+              <img src={url} alt={`ပုံ ${index + 1}`} style={s.galleryThumbImage} />
+            </button>)}
+          </div>}
+        </div>
       : <div style={s.detailNoImage}>ဓာတ်ပုံမရှိပါ</div>}
-    {imageZoomOpen && product.imageUrl && <div
-      style={s.imageLightbox}
-      role="button"
-      tabIndex={0}
-      aria-label="ပိတ်ရန်"
-      onClick={() => setImageZoomOpen(false)}
-      onKeyDown={e => { if (e.key === 'Escape' || e.key === 'Enter') setImageZoomOpen(false); }}
-    >
+    {imageZoomOpen && activeImage && <div style={s.imageLightbox} onClick={() => setImageZoomOpen(false)}>
       <button type="button" style={s.closeLightbox} onClick={() => setImageZoomOpen(false)}>✕ ပိတ်ရန်</button>
-      <img
-        src={product.imageUrl}
-        alt={product.name}
-        style={s.zoomedImage}
-        onClick={e => e.stopPropagation()}
-      />
-      <small style={s.lightboxHint}>ပုံကို လက်နှစ်ချောင်းဖြင့် ချဲ့/ချုံ့ကြည့်နိုင်ပါတယ်။</small>
+      <img src={activeImage} alt={product.name} style={s.zoomedImage} onClick={e => e.stopPropagation()} />
+      {galleryImages.length > 1 && <div style={s.lightboxNav}>
+        <button type="button" style={s.lightboxButton} onClick={e => { e.stopPropagation(); setActiveImageIndex((activeImageIndex - 1 + galleryImages.length) % galleryImages.length); }}>‹</button>
+        <span style={s.lightboxCount}>{activeImageIndex + 1} / {galleryImages.length}</span>
+        <button type="button" style={s.lightboxButton} onClick={e => { e.stopPropagation(); setActiveImageIndex((activeImageIndex + 1) % galleryImages.length); }}>›</button>
+      </div>}
     </div>}
     <div style={s.detailInfo}>
       <small style={s.detailCategory}>{product.category || 'အထွေထွေ'}</small>
@@ -921,16 +945,21 @@ const s = {
   helpText: { display: 'block', color: '#64748b', lineHeight: 1.6, marginBottom: 10 },
   imagePreviewWrap: { margin: '10px 0 16px', padding: 10, border: '1px solid #cbd5e1', borderRadius: 10 },
   imagePreview: { display: 'block', width: '100%', maxHeight: 240, objectFit: 'contain', borderRadius: 8, marginBottom: 8 },
+  multiImagePreview: { display: 'flex', flexWrap: 'wrap', gap: 10, margin: '10px 0 16px' },
+  multiImageItem: { width: 100, padding: 6, border: '1px solid #cbd5e1', borderRadius: 8, textAlign: 'center' },
+  multiImageThumb: { width: '100%', height: 82, objectFit: 'cover', borderRadius: 6 },
+  galleryWrap: { width: '100%', marginBottom: 14 },
+  galleryThumbs: { display: 'flex', gap: 8, overflowX: 'auto', padding: '10px 2px' },
+  galleryThumbButton: { flex: '0 0 68px', padding: 3, border: '2px solid transparent', borderRadius: 8, background: '#fff' },
+  galleryThumbActive: { border: '2px solid #2563eb' },
+  galleryThumbImage: { display: 'block', width: 60, height: 60, objectFit: 'cover', borderRadius: 5 },
+  lightboxNav: { display: 'flex', alignItems: 'center', gap: 22, marginTop: 12 },
+  lightboxButton: { width: 42, height: 42, border: 0, borderRadius: 21, background: '#fff', color: '#111827', fontSize: 28 },
+  lightboxCount: { color: '#fff', fontWeight: 700 },
   gridProducts: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 12, marginTop: 15, textAlign: 'left' },
   product: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, overflowWrap: 'anywhere' },
   detailPage: { textAlign: 'left', background: '#fff', borderRadius: 12, overflow: 'hidden' },
-  detailImage: { display: 'block', width: '100%', maxHeight: 480, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
-  zoomImageButton: { display: 'block', width: '100%', padding: 8, border: 0, background: '#f8fafc', borderRadius: 10, cursor: 'zoom-in', position: 'relative' },
-  zoomHint: { display: 'block', padding: '8px 4px 2px', color: '#2563eb', fontSize: 14, textAlign: 'center' },
-  imageLightbox: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.94)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 12, boxSizing: 'border-box' },
-  closeLightbox: { position: 'absolute', top: 18, right: 16, zIndex: 2, padding: '10px 14px', border: 0, borderRadius: 20, background: '#fff', color: '#111827', fontWeight: 700, fontSize: 15 },
-  zoomedImage: { maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain', touchAction: 'pinch-zoom' },
-  lightboxHint: { color: '#fff', marginTop: 12, textAlign: 'center' },
+  detailImage: { width: '100%', maxHeight: 360, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
   detailNoImage: { width: '100%', height: 260, display: 'grid', placeItems: 'center', background: '#e2e8f0', borderRadius: 10, color: '#64748b' },
   detailInfo: { padding: '12px 4px' },
   detailCategory: { color: '#64748b', background: '#e2e8f0', padding: '5px 9px', borderRadius: 20 },
