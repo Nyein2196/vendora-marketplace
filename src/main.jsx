@@ -181,6 +181,63 @@ function App() {
     setProductDescription(''); setEditingProduct(null);
   }
 
+  // ဖုန်း Gallery/Camera မှ ရွေးထားသောပုံကို အရွယ်အစားလျှော့ပြီး
+  // Firestore document ထဲတွင် သိမ်းနိုင်သော data URL အဖြစ် ပြောင်းပေးသည်။
+  async function handleProductImageFile(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('ဓာတ်ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      setError('ဓာတ်ပုံအရွယ်အစား 12MB ထက် မကြီးရပါ။');
+      e.target.value = '';
+      return;
+    }
+
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('ဓာတ်ပုံဖတ်မရပါ။'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ဒီဓာတ်ပုံကို ဖွင့်မရပါ။'));
+          img.onload = () => {
+            const maxSide = 1000;
+            const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('ဓာတ်ပုံပြင်ဆင်မရပါ။'));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            let quality = 0.72;
+            let result = canvas.toDataURL('image/jpeg', quality);
+            while (result.length > 650000 && quality > 0.35) {
+              quality -= 0.08;
+              result = canvas.toDataURL('image/jpeg', quality);
+            }
+            if (result.length > 700000) {
+              return reject(new Error('ဓာတ်ပုံအရွယ်အစား ကြီးနေသေးပါတယ်။ ပိုသေးတဲ့ပုံကို ရွေးပါ။'));
+            }
+            resolve(result);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+      setProductImage(dataUrl);
+      setError('');
+      setSuccess('ဓာတ်ပုံရွေးပြီးပါပြီ။ Preview ကိုစစ်ပြီး ပစ္စည်းသိမ်းနိုင်ပါပြီ။');
+    } catch (err) {
+      setError(err.message || 'ဓာတ်ပုံထည့်မရပါ။');
+    }
+    e.target.value = '';
+  }
+
   async function saveProduct(e) {
     e.preventDefault();
     const price = Number(productPrice), stock = Number(productStock);
@@ -436,7 +493,20 @@ function App() {
         <select style={s.input} value={productCategory} onChange={e => setProductCategory(e.target.value)}>
           <option>အထွေထွေ</option><option>အဝတ်အထည်</option><option>အလှကုန်</option><option>အစားအသောက်</option><option>လျှပ်စစ်ပစ္စည်း</option><option>ကွန်ပျူတာပစ္စည်း</option><option>အခြား</option>
         </select>
-        <input style={s.input} type="url" placeholder="ဓာတ်ပုံ URL (မဖြစ်မနေမလို)" value={productImage} onChange={e => setProductImage(e.target.value)} />
+        <label style={s.uploadLabel}>📷 ဖုန်းထဲမှ ဓာတ်ပုံရွေးရန်
+          <input
+            style={s.fileInput}
+            type="file"
+            accept="image/*"
+            onChange={handleProductImageFile}
+          />
+        </label>
+        <small style={s.helpText}>Gallery ထဲကပုံရွေးနိုင်ပြီး ဖုန်းအချို့တွင် Camera ဖြင့်လည်း ရိုက်နိုင်ပါတယ်။ ပုံကို အလိုအလျောက် အရွယ်အစားလျှော့ပေးပါမယ်။</small>
+        <input style={s.input} type="url" placeholder="သို့မဟုတ် ဓာတ်ပုံ URL ထည့်ရန် (မဖြစ်မနေမလို)" value={productImage.startsWith('data:image/') ? '' : productImage} onChange={e => setProductImage(e.target.value)} />
+        {productImage && <div style={s.imagePreviewWrap}>
+          <img src={productImage} alt="ပစ္စည်းဓာတ်ပုံ Preview" style={s.imagePreview} />
+          <button type="button" style={s.secondary} onClick={() => setProductImage('')}>ဓာတ်ပုံဖယ်ရှားရန်</button>
+        </div>}
         <textarea style={s.input} rows="4" placeholder="ပစ္စည်းအသေးစိတ်ဖော်ပြချက် (အရောင်၊ အရွယ်အစား၊ အသုံးပြုပုံ စသည်)" value={productDescription} onChange={e => setProductDescription(e.target.value)} />
         <button style={s.button} disabled={busy}>{editingProduct ? 'ပြင်ဆင်သိမ်းရန်' : 'ပစ္စည်းတင်ရန်'}</button>
         {editingProduct && <button type="button" style={s.secondary} onClick={clearProductForm}>မပြင်တော့ပါ</button>}
@@ -820,6 +890,11 @@ const s = {
   box: { background: '#eff6ff', border: 0, padding: 18, borderRadius: 12, fontSize: 20 },
   item: { background: '#f1f5f9', padding: 15, margin: '12px 0', borderRadius: 10, textAlign: 'left', overflowWrap: 'anywhere' },
   image: { width: '100%', maxWidth: 180, height: 140, objectFit: 'cover', borderRadius: 8 },
+  uploadLabel: { display: 'block', padding: 16, margin: '12px 0 6px', border: '2px dashed #2563eb', borderRadius: 10, background: '#eff6ff', color: '#1d4ed8', textAlign: 'center', fontWeight: 700, cursor: 'pointer' },
+  fileInput: { display: 'block', width: '100%', marginTop: 10, color: '#1e293b' },
+  helpText: { display: 'block', color: '#64748b', lineHeight: 1.6, marginBottom: 10 },
+  imagePreviewWrap: { margin: '10px 0 16px', padding: 10, border: '1px solid #cbd5e1', borderRadius: 10 },
+  imagePreview: { display: 'block', width: '100%', maxHeight: 240, objectFit: 'contain', borderRadius: 8, marginBottom: 8 },
   gridProducts: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 12, marginTop: 15, textAlign: 'left' },
   product: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, overflowWrap: 'anywhere' },
   detailPage: { textAlign: 'left', background: '#fff', borderRadius: 12, overflow: 'hidden' },
