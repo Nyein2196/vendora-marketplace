@@ -564,8 +564,20 @@ function App() {
       (p.name || '').toLowerCase().includes(search.toLowerCase()) &&
       (category === 'အားလုံး' || p.category === category)
     );
-    return <main style={s.container}><section style={s.dashboard}>
-      <h1 style={s.brand}>VENDORA</h1><p>မင်္ဂလာပါ {name || user.email}</p>
+    return <main style={s.container}><section style={{ ...s.dashboard, ...s.marketDashboard }}>
+      <header style={s.marketHeader}>
+        <div>
+          <p style={s.marketEyebrow}>MYANMAR ONLINE MARKETPLACE</p>
+          <h1 style={s.brand}>VENDORA</h1>
+          <p style={s.marketGreeting}>မင်္ဂလာပါ {name || user.email} 👋</p>
+        </div>
+        <span style={s.marketBadge}>ယုံကြည်စိတ်ချစွာ ဈေးဝယ်ပါ</span>
+      </header>
+      {page === 'market' && <section style={s.marketHero}>
+        <p style={s.heroEyebrow}>DISCOVER • SHOP • ENJOY</p>
+        <h2>သင်လိုချင်တာတွေကို တစ်နေရာတည်းမှာ ရှာဖွေလိုက်ပါ</h2>
+        <p>မြန်မာနိုင်ငံတစ်ဝန်းရှိ ဆိုင်များမှ ပစ္စည်းများကို လွယ်ကူစွာ ရှာဖွေဝယ်ယူနိုင်ပါပြီ။</p>
+      </section>}
       <nav style={s.nav}>
         <button style={s.navButton} onClick={() => setPage('market')}>ဈေးဝယ်ရန်</button>
         <button style={s.navButton} onClick={() => setPage('cart')}>Cart ({cartCount})</button>
@@ -613,9 +625,14 @@ function App() {
         />)}
         {orders.length === 0 && <p>Order မရှိသေးပါ။</p>}
       </> : <>
-        <h2>🛍️ ပစ္စည်းများ ဝယ်ယူရန်</h2>
-        <input style={s.input} placeholder="ပစ္စည်းအမည် ရှာရန်..." value={search} onChange={e => setSearch(e.target.value)} />
-        <select style={s.input} value={category} onChange={e => setCategory(e.target.value)}>{categories.map(c => <option key={c}>{c}</option>)}</select>
+        <div style={s.marketSectionHeading}>
+          <div><h2>🛍️ ပစ္စည်းများ ဝယ်ယူရန်</h2><p>သင့်အတွက် သင့်တော်တဲ့ ပစ္စည်းကို ရှာဖွေပါ။</p></div>
+          <span style={s.resultCount}>{visible.length} မျိုး</span>
+        </div>
+        <div style={s.marketFilters}>
+          <input style={s.marketSearch} placeholder="🔎 ပစ္စည်းအမည် ရှာရန်..." value={search} onChange={e => setSearch(e.target.value)} />
+          <select style={s.marketCategory} value={category} onChange={e => setCategory(e.target.value)}>{categories.map(c => <option key={c}>{c}</option>)}</select>
+        </div>
         <button style={s.secondary} onClick={() => loadProducts(false)}>Refresh Products</button>
         <div style={s.gridProducts}>{visible.map(p => <div style={s.product} key={p.id}>
           {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={s.marketImage} /> : <div style={s.noImage}>ဓာတ်ပုံမရှိပါ</div>}
@@ -929,7 +946,19 @@ const s = {
   center: { minHeight: '100vh', display: 'grid', placeContent: 'center', textAlign: 'center' },
   card: { background: 'white', maxWidth: 430, margin: '25px auto', padding: 25, borderRadius: 16, textAlign: 'center', boxSizing: 'border-box' },
   dashboard: { background: 'white', maxWidth: 850, margin: '20px auto', padding: 20, borderRadius: 16, textAlign: 'center', boxSizing: 'border-box' },
-  brand: { color: '#2563eb', letterSpacing: 2 },
+  brand: { color: '#2563eb', letterSpacing: 2, margin: '4px 0' },
+  marketDashboard: { maxWidth: 1080, padding: 18, border: '1px solid #e2e8f0', boxShadow: '0 12px 35px rgba(15,23,42,0.06)' },
+  marketHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', textAlign: 'left', padding: '8px 2px 16px', borderBottom: '1px solid #e2e8f0' },
+  marketEyebrow: { color: '#64748b', fontSize: 10, fontWeight: 800, letterSpacing: 2, margin: '0 0 4px' },
+  marketGreeting: { color: '#475569', margin: '5px 0 0', fontSize: 14 },
+  marketBadge: { display: 'inline-block', padding: '8px 12px', borderRadius: 999, background: '#eff6ff', color: '#1d4ed8', fontSize: 12, fontWeight: 700 },
+  marketHero: { textAlign: 'left', margin: '18px 0', padding: '24px 20px', borderRadius: 18, color: '#fff', background: 'linear-gradient(120deg,#1e3a8a,#2563eb 58%,#0f766e)' },
+  heroEyebrow: { fontSize: 10, fontWeight: 800, letterSpacing: 2, opacity: 0.85, margin: '0 0 8px' },
+  marketSectionHeading: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, textAlign: 'left', marginTop: 20 },
+  resultCount: { whiteSpace: 'nowrap', padding: '6px 10px', borderRadius: 999, background: '#eff6ff', color: '#1d4ed8', fontSize: 12, fontWeight: 700 },
+  marketFilters: { display: 'grid', gridTemplateColumns: 'minmax(0,2fr) minmax(125px,1fr)', gap: 8, marginTop: 10 },
+  marketSearch: { width: '100%', minWidth: 0, padding: 14, margin: '4px 0', border: '1px solid #cbd5e1', borderRadius: 12, boxSizing: 'border-box', fontSize: 15, background: '#f8fafc' },
+  marketCategory: { width: '100%', minWidth: 0, padding: 14, margin: '4px 0', border: '1px solid #cbd5e1', borderRadius: 12, boxSizing: 'border-box', fontSize: 15, background: '#f8fafc' },
   input: { width: '100%', padding: 14, margin: '8px 0', border: '1px solid #ddd', borderRadius: 8, boxSizing: 'border-box', fontSize: 16 },
   button: { width: '100%', padding: 13, margin: '8px 0', background: '#2563eb', color: 'white', border: 0, borderRadius: 8, fontSize: 15 },
   secondary: { width: '100%', padding: 12, margin: '8px 0', background: '#e2e8f0', border: 0, borderRadius: 8 },
@@ -957,7 +986,7 @@ const s = {
   lightboxButton: { width: 42, height: 42, border: 0, borderRadius: 21, background: '#fff', color: '#111827', fontSize: 28 },
   lightboxCount: { color: '#fff', fontWeight: 700 },
   gridProducts: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 12, marginTop: 15, textAlign: 'left' },
-  product: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, overflowWrap: 'anywhere' },
+  product: { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 10, overflowWrap: 'anywhere', boxShadow: '0 4px 14px rgba(15,23,42,0.045)' },
   detailPage: { textAlign: 'left', background: '#fff', borderRadius: 12, overflow: 'hidden' },
   detailImage: { width: '100%', maxHeight: 360, objectFit: 'contain', background: '#f8fafc', borderRadius: 10 },
   detailNoImage: { width: '100%', height: 260, display: 'grid', placeItems: 'center', background: '#e2e8f0', borderRadius: 10, color: '#64748b' },
